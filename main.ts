@@ -1,6 +1,42 @@
 // Nonogram solver: line-automaton propagation + DFS branching on unknown cells.
-// Deterministic: fixed branching order, node budgets only (wall clock used
-// solely as a safety stop to stay inside the set's 60 s budget).
+//
+// Why search is needed:
+//   Solving each row/column in isolation and iterating to a fixpoint only
+//   resolves cells that are forced by a single line's clue. Once propagation
+//   stalls, every remaining unknown cell admits both values in its own line;
+//   the constraint that breaks the tie lives in the crossing line, and
+//   deciding which combination of line placements is globally consistent is
+//   NP-complete. So when propagation leaves any cell unknown we must guess:
+//   fix one cell, re-propagate, and backtrack on contradiction.
+//
+// Per-line propagation (forward/backward automaton DP):
+//   A line's clues define a finite automaton whose state is (block index b,
+//   current run length r): r = 0 means "between blocks", r > 0 means we are
+//   inside block b having placed r filled cells. The forward pass computes,
+//   for each position p, the set of states reachable after p cells; the
+//   backward pass keeps exactly those forward states that can still reach an
+//   accepting end state. A cell can then be empty iff some live state at p
+//   has an "empty" transition into the backward set at p+1, and likewise for
+//   filled — yielding a 2-bit possibility mask per cell. If a cell's mask is
+//   a single bit the value is forced; if it is empty the line contradicts and
+//   the whole branch is dead.
+//
+// Branching heuristic:
+//   We branch on a cell taken from the line (row or column) with the fewest
+//   remaining unknowns. That line has the fewest alternative placements left,
+//   so fixing one of its cells propagates the hardest: it prunes the most
+//   placements there and, through the crossing lines, exposes contradictions
+//   earliest. Fewest-unknowns is a cheap surrogate for smallest effective
+//   branching factor and keeps the DFS shallow.
+//
+// Determinism vs. wall clock:
+//   The search itself is deterministic in structure: a fixed DFS order
+//   (empty child pushed first, so filled is explored first) and a fixed node
+//   budget decide exactly which subtree is explored, independent of machine
+//   speed. The wall clock (DEADLINE) is used only as a safety stop so the run
+//   stays inside the set's 60 s budget — it can truncate the tail of the
+//   search on a slow machine, but never changes the order in which nodes are
+//   visited.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
